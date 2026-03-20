@@ -1,0 +1,13 @@
+[project]
+name = "family-tree"
+version = "0.1.0"
+description = "Generate a family tree."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "dotenv>=0.9.9",
+    "fastapi[standard]>=0.135.1",
+    "psycopg>=3.3.3",
+    "psycopg-binary>=3.3.3",
+    "pydantic>=2.12.5",
+]
