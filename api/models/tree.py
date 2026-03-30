@@ -11,8 +11,9 @@ from api.models.member import Member
 class Tree:
     relationship_tree: Dict[int, Dict[int, List[int]]]
     members: Dict[int, Member]
-    ancestor: int = -1
+    ancestor_id: Optional[int] = None
     encoded_tree: Optional[str] = None
+    name: Optional[str] = None
 
     def get_blood_relatives(self) -> Set[int]:
         parents = self.relationship_tree.keys()

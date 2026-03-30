@@ -11,7 +11,7 @@ RETRIEVE_MEMBER_BY_ID_QUERY = "SELECT * FROM members WHERE id=%s;"
 
 RETRIEVE_MEMBERS_BY_TREE_ID_QUERY = "SELECT * FROM members WHERE tree_id=%s;"
 
-RETRIEVE_ENCODED_TREE_BY_ID_QUERY = "SELECT encoded_tree FROM trees WHERE id=%s;"
+RETRIEVE_ENCODED_TREE_BY_ID_QUERY = "SELECT name, encoded_tree FROM trees WHERE id=%s;"
 
 INSERT_MEMBER_QUERY = """
     INSERT INTO members 
@@ -22,9 +22,9 @@ INSERT_MEMBER_QUERY = """
 
 INSERT_ENCODED_TREE_QUERY = """
     INSERT INTO trees 
-        (encoded_tree) 
+        (name, encoded_tree) 
     VALUES
-        (%s) RETURNING id;
+        (%s, %s) RETURNING id;
     """
 
 UPDATE_MEMBER_PARENTS_AND_PARTNERS_QUERY = "UPDATE members SET isAncestor = %s, father = %s, mother = %s, partners = %s::jsonb, tree_id = %s WHERE id = %s;"

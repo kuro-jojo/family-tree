@@ -2,7 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 import json
 import re
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Optional, Tuple
 
 from psycopg import Connection, Cursor
 
@@ -15,9 +15,10 @@ from api.constants import (
     UPDATE_MEMBER_PARENTS_AND_PARTNERS_QUERY,
 )
 from api.exceptions import (
+    BadRequestException,
     MalformedTreeException,
     MemberIsAncestorAndDescendantException,
-    MemberNotFoundException,
+    EntityNotFoundException,
 )
 from api.models.member import Member
 from api.models.tree import Tree
@@ -29,10 +30,7 @@ class TreeService:
     conn: Connection
     cursor: Cursor
 
-    def create_tree(self, tree: Tree):
-        """
-        Used to add the members and the encoded tree string in the db
-        """
+    def create_tree(self, tree: Tree) -> int:
         """
         Used to add the members and the encoded tree string in the db
         """
@@ -51,12 +49,17 @@ class TreeService:
                 tree.relationship_tree, members_real_ids
             )
 
-            tree.encoded_tree = TreeService.encode_tree_from_members_relationship_map(
-                tree.relationship_tree,
-                members_real_ids[tree.ancestor],
-            )
+            if tree.ancestor_id:
+                tree.encoded_tree = (
+                    TreeService.encode_tree_from_members_relationship_map(
+                        tree.relationship_tree,
+                        members_real_ids[tree.ancestor_id],
+                    )
+                )
+            else:
+                raise BadRequestException("Ancestor id must be provided!")
 
-            tree_id = self._save_encoded_tree(tree.encoded_tree)
+            tree_id = self._save_encoded_tree(tree.name, tree.encoded_tree)
             TreeService.ensure_mutual_partnerships(tree)
 
             # we update the members with the actual ids of other related members and add the encoded tree id
@@ -80,15 +83,15 @@ class TreeService:
                     ),
                 )
 
-        return tree.encoded_tree
+        return tree_id
 
     def retrieve_tree(self, tree_id: int) -> Tree:
         """
         Retrieve the tree from the db and decode it to update the relationship_tree and members attributes of the Tree instance.
-
-
         """
-        encoded_tree = self._retrieve_encoded_tree(tree_id)
+        res = self._retrieve_tree(tree_id)
+        name = res[0]
+        encoded_tree = res[1]
 
         relationship_tree = TreeService.decode_tree(encoded_tree)
 
@@ -100,37 +103,31 @@ class TreeService:
                 ancestor = member_id
             members[member_id] = member
 
-        return Tree(relationship_tree, members, ancestor, encoded_tree)
+        return Tree(relationship_tree, members, ancestor, encoded_tree, name=name)
 
-    def _save_encoded_tree(self, encoded_tree: str) -> int:
-        res = self.cursor.execute(INSERT_ENCODED_TREE_QUERY, (encoded_tree,)).fetchone()
+    def _save_encoded_tree(self, name: Optional[str], encoded_tree: str) -> int:
+        res = self.cursor.execute(INSERT_ENCODED_TREE_QUERY, (name, encoded_tree)).fetchone()
         if not res:
-            raise Exception("Insertion went bad")
+            raise Exception("Could not save the tree!")
         return res[0]
 
-    def _retrieve_encoded_tree(self, tree_id: int) -> str:
+    def _retrieve_tree(self, tree_id: int) -> Tuple[str,str]:
         res = self.cursor.execute(
             RETRIEVE_ENCODED_TREE_BY_ID_QUERY, (tree_id,)
         ).fetchone()
         if not res:
-            raise Exception(f"No tree found with id #{tree_id}")
-        return res[0]
+            raise EntityNotFoundException(f"No tree found with id #{tree_id}")
+        return res
 
     def _retrieve_member(self, member_id: int) -> Member:
         res = self.cursor.execute(RETRIEVE_MEMBER_BY_ID_QUERY, (member_id,)).fetchone()
         if not res:
-            raise MemberNotFoundException(
+            raise EntityNotFoundException(
                 f"Cannot found detail for member #{member_id}!"
             )
         return Member.from_tuple(res)
 
     def _save_new_member(self, member_id: int, tree: Tree):
-        """
-        Save a member in the db, then update the member with the actual ids of his/her relatives (partners and children) if they exist in the members details. This is needed to be able to update the parent reference of the children (mother and father) in the db.
-
-        member_id: int the id of the member to save
-        tree: Tree the tree instance that contains the details of the members and the relationship tree
-        """
         member = tree.members.get(member_id)
         relatives = tree.get_blood_relatives()
 
@@ -139,7 +136,7 @@ class TreeService:
 
         member.isBloodRelative = member_id in relatives
         member.isAncestor = (
-            member_id == tree.ancestor or tree.ancestor in member.partners
+            member_id == tree.ancestor_id or tree.ancestor_id in member.partners
         )
         row_id = self.cursor.execute(
             INSERT_MEMBER_QUERY, member.to_sql_tuple_for_new_member()
@@ -159,7 +156,7 @@ class TreeService:
         for partner, children in member.partners.items():
             for child in children:
                 if not tree.members.get(child):
-                    raise MemberNotFoundException(
+                    raise EntityNotFoundException(
                         f"Reference of member #{child} was defined as child of member #{parent} but no detail provided for it."
                     )
                 if member.gender == "F":
@@ -190,18 +187,11 @@ class TreeService:
 
     @classmethod
     def ensure_mutual_partnerships(cls, tree: Tree):
-        """
-        if a partnership is recorded on one side, it must be recorded on the other.
-
-        By default only the blood related members are expected listed as key in the relationship map.
-        """
-
         partners_relations: Dict[int, Dict[int, List[int]]] = defaultdict(dict)
         for m, partners in tree.relationship_tree.items():
             for p, ch in partners.items():
                 partners_relations[p][m] = ch
 
-        # we merge back the partners in the inital relationship_tree
         for p, partners in partners_relations.items():
             if p not in tree.relationship_tree:
                 tree.relationship_tree[p] = partners
@@ -231,25 +221,6 @@ class TreeService:
         relationship_tree: Dict[int, Dict[int, List[int]]],
         visited: Set[int],
     ) -> str:
-        """
-        Take a dictionary that contains for each member (only blood relatives excluding partners to avoid duplication) his/her partners and the children associated
-
-        relationship_tree: Dict[int, Dict[int, List[int]]]  The dictionary of members
-        member: int the current member we are working on
-
-        Returns:
-            The encoded tree.
-
-        Example:
-            relationship_tree =  {1: {2: [7], 3: [4, 5, 6]}, 7: {8: [9]}, 6: {10: [11]}}
-            member = 1 # meaning the member 1 is the ancestor of this tree
-
-            encode_tree(relationship_tree, member) => 1#2,2,7#1,8,9#0,3,4#0,5#0,6#1,10,11#0
-
-            Explanation :
-                After each member id (that's a blood relative) we use the # indicator follows by his/her number of partners (1#2).
-                It's then followed by a partner id, theirs child -- recursively if this child has a partner we do the previous otherwise we said 9#0.
-        """
         tree = ""
         if len(visited) > 0:
             tree += ","
@@ -276,12 +247,6 @@ class TreeService:
 
     @classmethod
     def decode_tree(cls, encoded_tree: str):
-        """
-        encoded_tree: str The encoded tree
-
-        Returns:
-            The relationship tree as a dictionary and the list of members that consitute the tree.
-        """
         TreeService.validate_encoded_tree(encoded_tree)
 
         split_tree = encoded_tree.split(",")
