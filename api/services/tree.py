@@ -2,7 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 import json
 import re
-from typing import Dict, List, Set, Optional, Tuple
+from typing import Dict, List, Set, Tuple
 
 from psycopg import Connection, Cursor
 
@@ -16,7 +16,6 @@ from api.constants import (
 )
 from api.exceptions import (
     BadRequestException,
-    MalformedTreeException,
     MemberIsAncestorAndDescendantException,
     EntityNotFoundException,
 )
@@ -38,10 +37,15 @@ class TreeService:
         members_real_ids: Dict[int, int] = {}
         TreeService.clean_tree_members(tree, members_ids)
 
+        if not members_ids:
+            raise BadRequestException("The relationship tree must have at least two related members in it.")
+        
         with self.conn.transaction():
-            for id in members_ids:
-                members_real_ids[id] = self._save_new_member(id, tree)
-
+            members_real_ids = {
+                id: self._save_new_member(id, tree)
+                for id in members_ids if id
+            }
+            print(members_ids, members_real_ids)
             # update the members map keys with the real ids
             tree.members = {m.id: m for _, m in tree.members.items()}
 
@@ -105,13 +109,15 @@ class TreeService:
 
         return Tree(relationship_tree, members, ancestor, encoded_tree, name=name)
 
-    def _save_encoded_tree(self, name: Optional[str], encoded_tree: str) -> int:
-        res = self.cursor.execute(INSERT_ENCODED_TREE_QUERY, (name, encoded_tree)).fetchone()
+    def _save_encoded_tree(self, name: str | None, encoded_tree: str) -> int:
+        res = self.cursor.execute(
+            INSERT_ENCODED_TREE_QUERY, (name, encoded_tree)
+        ).fetchone()
         if not res:
             raise Exception("Could not save the tree!")
         return res[0]
 
-    def _retrieve_tree(self, tree_id: int) -> Tuple[str,str]:
+    def _retrieve_tree(self, tree_id: int) -> Tuple[str, str]:
         res = self.cursor.execute(
             RETRIEVE_ENCODED_TREE_BY_ID_QUERY, (tree_id,)
         ).fetchone()
@@ -135,9 +141,6 @@ class TreeService:
             raise Exception(f"No detail provided for the member with id #{member_id}.")
 
         member.isBloodRelative = member_id in relatives
-        member.isAncestor = (
-            member_id == tree.ancestor_id or tree.ancestor_id in member.partners
-        )
         row_id = self.cursor.execute(
             INSERT_MEMBER_QUERY, member.to_sql_tuple_for_new_member()
         ).fetchone()
@@ -284,7 +287,7 @@ class TreeService:
                     partners.pop()
                     ms.pop()
                     if len(partners) == 0:
-                        raise MalformedTreeException(
+                        raise BadRequestException(
                             "The tree is malformed. Too many partners."
                         )
                     partners[-1] -= 1

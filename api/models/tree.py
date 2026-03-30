@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from itertools import chain
 
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Set
 
 
 from api.models.member import Member
@@ -11,9 +11,9 @@ from api.models.member import Member
 class Tree:
     relationship_tree: Dict[int, Dict[int, List[int]]]
     members: Dict[int, Member]
-    ancestor_id: Optional[int] = None
-    encoded_tree: Optional[str] = None
-    name: Optional[str] = None
+    ancestor_id: int | None = None
+    encoded_tree: str | None = None
+    name: str | None = None
 
     def get_blood_relatives(self) -> Set[int]:
         parents = self.relationship_tree.keys()

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from http import HTTPStatus
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from fastapi import HTTPException
 import psycopg
@@ -23,7 +23,7 @@ class TreeRequest(BaseModel):
     relationship_tree: Dict[int, Dict[int, List[int]]]
     members: Dict[int, Member]
     ancestor: int
-    name: Optional[str] = None
+    name: str | None = None
 
 
 class TreeResponse(BaseModel):
