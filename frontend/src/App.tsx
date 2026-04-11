@@ -73,25 +73,31 @@ function App() {
       let edgeStyle: any = { stroke: '#9ca3af', strokeWidth: 2 };
       let label = '';
       let markerColor = '#9ca3af';
+      let relation = '';
 
       if (sourceNode.type === 'person' && targetNode.type === 'family') {
         // Parent to Family Unit
-        edgeStyle = { stroke: sourceNode.data.gender === 'M' ? '#3b82f6' : '#ec4899', strokeWidth: 3 };
-        markerColor = sourceNode.data.gender === 'M' ? '#3b82f6' : '#ec4899';
+        const gender = sourceNode.data.gender;
+        edgeStyle = { stroke: gender === 'M' ? '#3b82f6' : '#ec4899', strokeWidth: 3 };
+        markerColor = gender === 'M' ? '#3b82f6' : '#ec4899';
+        relation = gender === 'M' ? 'father' : 'mother';
       } else if (sourceNode.type === 'family' && targetNode.type === 'person') {
         // Family Unit to Child
         edgeStyle = { stroke: '#6366f1', strokeWidth: 2 };
         markerColor = '#6366f1';
         label = 'child';
+        relation = 'child';
       } else if (params.sourceHandle === 'partner') {
         edgeStyle = { stroke: '#9ca3af', strokeDasharray: '5,5', strokeWidth: 2 };
         label = 'partner';
+        relation = 'partner';
       }
 
       setRfEdges((eds) => addEdge({
         ...params,
         type: 'smoothstep',
         label,
+        data: { relation },
         style: edgeStyle,
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -175,7 +181,7 @@ function App() {
     
     try {
       const relTree: Record<string, Record<string, number[]>> = {};
-      personNodes.forEach(node => { relTree[node.id] = {}; });
+      let hasValidConnection = false;
 
       const familyNodes = rfNodes.filter(n => n.type === 'family');
       familyNodes.forEach(fNode => {
@@ -185,39 +191,52 @@ function App() {
         const parentIds = parentEdges.map(e => e.source);
         const childIds = childEdges.map(e => parseInt(e.target));
 
-        if (parentIds.length > 0) {
-          parentIds.forEach(pId => {
-            const partners = parentIds.filter(id => id !== pId);
-            if (partners.length > 0) {
-              partners.forEach(partnerId => {
-                if (!relTree[pId][partnerId]) relTree[pId][partnerId] = [];
-                childIds.forEach(cId => {
-                  if (!relTree[pId][partnerId].includes(cId)) relTree[pId][partnerId].push(cId);
-                });
-              });
-            } else {
-              if (!relTree[pId]["0"]) relTree[pId]["0"] = [];
-              childIds.forEach(cId => {
-                if (!relTree[pId]["0"].includes(cId)) relTree[pId]["0"].push(cId);
-              });
-            }
+        // Refuse saving if a Family Unit has fewer than 2 parents.
+        // This ensures every relationship in the tree has a valid partner ID.
+        if (parentIds.length >= 2) {
+          const sortedParents = [...parentIds].sort((a, b) => a.localeCompare(b));
+          const p1 = sortedParents[0];
+          const partners = sortedParents.slice(1);
+
+          if (!relTree[p1]) relTree[p1] = {};
+
+          partners.forEach(p2 => {
+            if (!relTree[p1][p2]) relTree[p1][p2] = [];
+            childIds.forEach(cId => {
+              if (!relTree[p1][p2].includes(cId)) relTree[p1][p2].push(cId);
+            });
           });
+          
+          hasValidConnection = true;
         }
       });
 
-      const directChildEdges = rfEdges.filter(e => e.sourceHandle === 'child' && rfNodes.find(n => n.id === e.target)?.type === 'person');
-      directChildEdges.forEach(edge => {
-        const parentId = edge.source;
-        const childId = parseInt(edge.target);
-        if (!relTree[parentId]["0"]) relTree[parentId]["0"] = [];
-        if (!relTree[parentId]["0"].includes(childId)) relTree[parentId]["0"].push(childId);
+      // Also handle direct partner edges between person nodes if they exist
+      const directPartnerEdges = rfEdges.filter(e => e.label === 'partner' || e.data?.relation === 'partner');
+      directPartnerEdges.forEach(edge => {
+        const p1 = edge.source;
+        const p2 = edge.target;
+        if (p1 && p2) {
+          const sorted = [p1, p2].sort((a, b) => a.localeCompare(b));
+          const key1 = sorted[0];
+          const key2 = sorted[1];
+          
+          if (!relTree[key1]) relTree[key1] = {};
+          if (!relTree[key1][key2]) relTree[key1][key2] = [];
+          
+          hasValidConnection = true;
+        }
       });
+
+      if (!hasValidConnection) {
+        throw new Error('Tree cannot be saved: You must connect at least 2 partners to a Family Unit (or directly to each other).');
+      }
 
       const payload: CreateTreeRequest = {
         name: treeName,
         relationship_tree: relTree,
         members: personNodes.reduce((acc: any, node) => {
-          const { ...memberData } = node.data;
+          const { onEdit, ...memberData } = node.data; // Remove onEdit from payload
           acc[node.id] = { ...memberData, id: parseInt(node.id) };
           return acc;
         }, {}),

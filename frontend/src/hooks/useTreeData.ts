@@ -33,63 +33,86 @@ export const useTreeData = () => {
         });
       });
 
-      // Create edges from relationship_tree
-      Object.entries(data.relationship_tree).forEach(([parentId, children]) => {
-        const parentMember = data.members[parentId];
-        
-        Object.entries(children).forEach(([childId, partners]) => {
-          // Parent -> Child edge
-          const parentRelationType = parentMember.gender === 'M' ? 'father' : 'mother';
-          newEdges.push({
-            id: `e-${parentId}-${childId}`,
-            source: parentId,
-            target: childId,
-            label: parentRelationType,
-            type: 'smoothstep',
-            data: { relation: parentRelationType },
-            style: { 
-              stroke: parentMember.gender === 'M' ? '#3b82f6' : '#ec4899',
-              strokeWidth: 2
-            },
-            markerEnd: { type: MarkerType.ArrowClosed, color: parentMember.gender === 'M' ? '#3b82f6' : '#ec4899' },
+      // Create edges and family nodes from relationship_tree
+      Object.entries(data.relationship_tree).forEach(([parentId, partnersObj]) => {
+        const parentMember = data.members[parentId] as any;
+        if (!parentMember) return;
+
+        Object.entries(partnersObj as Record<string, number[]>).forEach(([partnerId, childIds]) => {
+          // Avoid duplicate processing of mutual partnerships
+          const familyKey = [parentId, partnerId].sort().join('-');
+          if (processedPartners.has(familyKey)) return;
+          processedPartners.add(familyKey);
+
+          const isSingleParent = partnerId === '0';
+          const familyNodeId = `f-${familyKey}-${childIds.join('_')}`;
+
+          // Create a Family Unit node to group parents and children
+          newNodes.push({
+            id: familyNodeId,
+            type: 'family',
+            position: { x: 0, y: 0 },
+            data: {},
           });
 
-          // Partner -> Child and Parent <-> Partner edges
-          partners.forEach((partnerId: number) => {
-            const partnerMember = data.members[partnerId];
-            if (!partnerMember) return;
+          // 1. Edge from Parent 1 to Family Unit
+          const p1Gender = parentMember.gender;
+          const p1Relation = p1Gender === 'M' ? 'father' : 'mother';
+          newEdges.push({
+            id: `e-${parentId}-${familyNodeId}`,
+            source: parentId,
+            target: familyNodeId,
+            targetHandle: 'parent-left',
+            type: 'smoothstep',
+            data: { relation: p1Relation },
+            style: { 
+              stroke: p1Gender === 'M' ? '#3b82f6' : '#ec4899',
+              strokeWidth: 3
+            },
+            markerEnd: { 
+              type: MarkerType.ArrowClosed, 
+              color: p1Gender === 'M' ? '#3b82f6' : '#ec4899' 
+            },
+          });
 
-            const partnerRelationType = partnerMember.gender === 'M' ? 'father' : 'mother';
-            
-            // Partner -> Child edge
-            newEdges.push({
-              id: `e-${partnerId}-${childId}`,
-              source: partnerId.toString(),
-              target: childId,
-              label: partnerRelationType,
-              type: 'smoothstep',
-              data: { relation: partnerRelationType },
-              style: { 
-                stroke: partnerMember.gender === 'M' ? '#3b82f6' : '#ec4899',
-                strokeWidth: 2
-              },
-              markerEnd: { type: MarkerType.ArrowClosed, color: partnerMember.gender === 'M' ? '#3b82f6' : '#ec4899' },
-            });
-
-            // Parent <-> Partner edge (dashed gray)
-            const partnerKey = [parentId, partnerId].sort().join('-');
-            if (!processedPartners.has(partnerKey)) {
+          // 2. Edge from Parent 2 to Family Unit (if not single parent)
+          if (!isSingleParent) {
+            const partnerMember = data.members[partnerId] as any;
+            if (partnerMember) {
+              const p2Gender = partnerMember.gender;
+              const p2Relation = p2Gender === 'M' ? 'father' : 'mother';
               newEdges.push({
-                id: `p-${partnerKey}`,
-                source: parentId,
-                target: partnerId.toString(),
-                label: 'partner',
+                id: `e-${partnerId}-${familyNodeId}`,
+                source: partnerId,
+                target: familyNodeId,
+                targetHandle: 'parent-right',
                 type: 'smoothstep',
-                animated: true,
-                style: { stroke: '#9ca3af', strokeDasharray: '5,5', strokeWidth: 2 },
+                data: { relation: p2Relation },
+                style: { 
+                  stroke: p2Gender === 'M' ? '#3b82f6' : '#ec4899',
+                  strokeWidth: 3
+                },
+                markerEnd: { 
+                  type: MarkerType.ArrowClosed, 
+                  color: p2Gender === 'M' ? '#3b82f6' : '#ec4899' 
+                },
               });
-              processedPartners.add(partnerKey);
             }
+          }
+
+          // 3. Edges from Family Unit to each Child
+          childIds.forEach((cId) => {
+            const childIdStr = cId.toString();
+            newEdges.push({
+              id: `e-${familyNodeId}-${childIdStr}`,
+              source: familyNodeId,
+              sourceHandle: 'children',
+              target: childIdStr,
+              label: 'child',
+              type: 'smoothstep',
+              style: { stroke: '#6366f1', strokeWidth: 2 },
+              markerEnd: { type: MarkerType.ArrowClosed, color: '#6366f1' },
+            });
           });
         });
       });

@@ -208,7 +208,7 @@ class TreeService:
         root = relationship_tree.get(ancestor)
         if not root:
             raise Exception(
-                "The members provided must contain the root/ancestor (default is '-1')"
+                "The members provided must contain the root/ancestor"
             )
         visited: Set[int] = set()
         tree = TreeService.encode_tree(ancestor, relationship_tree, visited)
