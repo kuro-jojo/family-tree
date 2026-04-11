@@ -7,11 +7,39 @@ export interface TreeResponse {
   name?: string;
 }
 
+export interface TreeListItem {
+  id: number;
+  name: string;
+}
+
+export const fetchTrees = async (): Promise<TreeListItem[]> => {
+  const response = await fetch(`${API_BASE_URL}/`);
+  if (!response.ok) {
+    throw new Error('Failed to fetch trees list');
+  }
+  return response.json();
+};
+
 export const fetchTree = async (treeId: number): Promise<TreeResponse> => {
   const response = await fetch(`${API_BASE_URL}/${treeId}`);
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(errorData.detail || 'Failed to fetch tree');
+  }
+  return response.json();
+};
+
+export const updateTree = async (treeId: number, treeData: CreateTreeRequest) => {
+  const response = await fetch(`${API_BASE_URL}/${treeId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(treeData),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.detail || 'Failed to update tree');
   }
   return response.json();
 };

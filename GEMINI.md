@@ -252,6 +252,12 @@ Styling: Use a "Step" or "SmoothStep" edge type for a classic tree look.
     - partner -> dashed gray
   - in PersonNode render or tooltip show "from father/mother/partner" if node has mixed sources.
   - optionally add small badge on incoming edges or node label with parent names to make lineage source distinctive.
+- (New) landing page & tree management
+  - show a list of all existing trees on startup instead of a default tree.
+  - enable renaming the family tree via a text input in the UI.
+  - add an **Update Tree** feature to modify existing trees (PUT /trees/:id).
+  - when viewing a tree (outside of Creation/Edit mode), disable all modifications (adding nodes, connecting edges) except for dragging nodes.
+  - provide a clear, stylized error message when saving if the requirements (e.g., minimum 2 partners connected) are not met.
 
 ## 7. Visual and UX
 - node card: image + name + gender + ancestry marker.
