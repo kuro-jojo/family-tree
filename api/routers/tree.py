@@ -31,6 +31,14 @@ class TreeResponse(BaseModel):
     message: str
 
 
+@router.get("/")
+def list_trees() -> List[Dict]:
+    with psycopg.connect(CONNECTION_STRING) as conn:
+        with conn.cursor() as cursor:
+            tree_service = TreeService(conn, cursor)
+            return tree_service.list_trees()
+
+
 @router.get("/{tree_id}")
 def get_tree(tree_id: int) -> Tree:
     try:
@@ -43,6 +51,32 @@ def get_tree(tree_id: int) -> Tree:
                 return tree_service.retrieve_tree(tree_id)
     except EntityNotFoundException as e:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=e.message)
+
+
+@router.put("/{tree_id}")
+def update_tree(tree_id: int, treeRequest: TreeRequest):
+    try:
+        with psycopg.connect(CONNECTION_STRING) as conn:
+            with conn.cursor() as cursor:
+                tree_service = TreeService(conn, cursor)
+                tree_service.update_tree(
+                    tree_id,
+                    Tree(
+                        treeRequest.relationship_tree,
+                        treeRequest.members,
+                        treeRequest.ancestor,
+                        name=treeRequest.name,
+                    ),
+                )
+                return TreeResponse(
+                    tree_id=tree_id, message="Tree updated successfully"
+                )
+    except (
+        EntityNotFoundException,
+        MemberIsAncestorAndDescendantException,
+        BadRequestException,
+    ) as e:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=e.message)
 
 
 @router.post("/", status_code=HTTPStatus.CREATED)

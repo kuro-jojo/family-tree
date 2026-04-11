@@ -2,7 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 import json
 import re
-from typing import Dict, List, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple
 
 from psycopg import Connection, Cursor
 
@@ -10,9 +10,11 @@ from api.constants import (
     ENCODED_TREE_PATTERN,
     INSERT_ENCODED_TREE_QUERY,
     INSERT_MEMBER_QUERY,
+    RETRIEVE_ALL_TREES_QUERY,
     RETRIEVE_ENCODED_TREE_BY_ID_QUERY,
     RETRIEVE_MEMBER_BY_ID_QUERY,
     UPDATE_MEMBER_PARENTS_AND_PARTNERS_QUERY,
+    UPDATE_TREE_QUERY,
 )
 from api.exceptions import (
     BadRequestException,
@@ -33,6 +35,31 @@ class TreeService:
         """
         Used to add the members and the encoded tree string in the db
         """
+        return self._save_full_tree(tree)
+
+    def update_tree(self, tree_id: int, tree: Tree) -> int:
+        """
+        Update an existing tree by clearing old members and re-saving them.
+        """
+        with self.conn.transaction():
+            # Clear existing members for this tree
+            self.cursor.execute(
+                "DELETE FROM members WHERE tree_id=%s;",
+                (tree_id,)
+            )
+            # Re-save the tree with new members/structure
+            self._save_full_tree(tree, tree_id=tree_id)
+        return tree_id
+
+    def list_trees(self) -> List[Dict[str, Any]]:
+        """
+        List all trees available in the database.
+        """
+        self.cursor.execute(RETRIEVE_ALL_TREES_QUERY)
+        rows = self.cursor.fetchall()
+        return [{"id": row[0], "name": row[1]} for row in rows]
+
+    def _save_full_tree(self, tree: Tree, tree_id: int | None = None) -> int:
         members_ids = flatten_dict(tree.relationship_tree)
         members_real_ids: Dict[int, int] = {}
         TreeService.clean_tree_members(tree, members_ids)
@@ -45,7 +72,6 @@ class TreeService:
                 id: self._save_new_member(id, tree)
                 for id in members_ids if id
             }
-            print(members_ids, members_real_ids)
             # update the members map keys with the real ids
             tree.members = {m.id: m for _, m in tree.members.items()}
 
@@ -63,7 +89,14 @@ class TreeService:
             else:
                 raise BadRequestException("Ancestor id must be provided!")
 
-            tree_id = self._save_encoded_tree(tree.name, tree.encoded_tree)
+            if tree_id is None:
+                tree_id = self._save_encoded_tree(tree.name, tree.encoded_tree)
+            else:
+                self.cursor.execute(
+                    UPDATE_TREE_QUERY,
+                    (tree.name, tree.encoded_tree, tree_id)
+                )
+
             TreeService.ensure_mutual_partnerships(tree)
 
             # we update the members with the actual ids of other related members and add the encoded tree id

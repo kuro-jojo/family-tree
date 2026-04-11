@@ -13,6 +13,12 @@ RETRIEVE_MEMBERS_BY_TREE_ID_QUERY = "SELECT * FROM members WHERE tree_id=%s;"
 
 RETRIEVE_ENCODED_TREE_BY_ID_QUERY = "SELECT name, encoded_tree FROM trees WHERE id=%s;"
 
+RETRIEVE_ALL_TREES_QUERY = "SELECT id, name FROM trees;"
+
+UPDATE_TREE_QUERY = "UPDATE trees SET name=%s, encoded_tree=%s WHERE id=%s;"
+
+DELETE_MEMBERS_BY_TREE_ID_QUERY = "DELETE FROM members WHERE tree_id=%s;"
+
 INSERT_MEMBER_QUERY = """
     INSERT INTO members 
         (first_name, last_name, gender, isBloodRelative, isAncestor) 
