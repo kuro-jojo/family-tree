@@ -12,7 +12,11 @@ export const getLayoutedElements = (nodes: Node[], edges: Edge[], direction = 'T
   dagreGraph.setGraph({ rankdir: direction });
 
   nodes.forEach((node) => {
-    dagreGraph.setNode(node.id, { width: nodeWidth, height: nodeHeight });
+    const isFamily = node.type === 'family';
+    dagreGraph.setNode(node.id, { 
+      width: isFamily ? 50 : nodeWidth, 
+      height: isFamily ? 50 : nodeHeight 
+    });
   });
 
   edges.forEach((edge) => {
@@ -23,13 +27,17 @@ export const getLayoutedElements = (nodes: Node[], edges: Edge[], direction = 'T
 
   const layoutedNodes = nodes.map((node) => {
     const nodeWithPosition = dagreGraph.node(node.id);
+    const isFamily = node.type === 'family';
+    const w = isFamily ? 50 : nodeWidth;
+    const h = isFamily ? 50 : nodeHeight;
+    
     return {
       ...node,
       targetPosition: isHorizontal ? Position.Left : Position.Top,
       sourcePosition: isHorizontal ? Position.Right : Position.Bottom,
       position: {
-        x: nodeWithPosition.x - nodeWidth / 2,
-        y: nodeWithPosition.y - nodeHeight / 2,
+        x: nodeWithPosition.x - w / 2,
+        y: nodeWithPosition.y - h / 2,
       },
     };
   });

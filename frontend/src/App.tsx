@@ -274,10 +274,6 @@ function App() {
           parentToChildren.set(p, [...existing, ...f.children]);
         });
       });
-      directChildEdges.forEach(e => {
-        const existing = parentToChildren.get(e.source) || [];
-        parentToChildren.set(e.source, [...existing, e.target]);
-      });
 
       let expanded = true;
       while (expanded) {
@@ -302,40 +298,32 @@ function App() {
         // Filter out any NaN IDs and ensure only people are children
         const childIds = f.children.map(c => parseInt(c)).filter(id => !isNaN(id));
 
-        if (parentIds.length >= 2) {
+        if (parentIds.length > 0) {
           // Requirement: Only blood relatives are keys.
-          const p1 = parentIds.find(id => bloodRelatives.has(id));
-          if (!p1) return; // Skip this unit if no parent is a blood relative
-          
+          const p1 = parentIds.find(id => bloodRelatives.has(id)) || parentIds[0];
           const partners = parentIds.filter(id => id !== p1);
 
           if (!relTree[p1]) relTree[p1] = {};
 
-          partners.forEach(p2 => {
-            if (!relTree[p1][p2]) relTree[p1][p2] = [];
-            childIds.forEach(cId => {
-              if (!relTree[p1][p2].includes(cId)) relTree[p1][p2].push(cId);
+          if (partners.length > 0) {
+            partners.forEach(p2 => {
+              if (!relTree[p1][p2]) relTree[p1][p2] = [];
+              childIds.forEach(cId => {
+                if (!relTree[p1][p2].includes(cId)) relTree[p1][p2].push(cId);
+              });
             });
-          });
+          } else {
+            // Single parent via Family Unit
+            if (!relTree[p1]["0"]) relTree[p1]["0"] = [];
+            childIds.forEach(cId => {
+              if (!relTree[p1]["0"].includes(cId)) relTree[p1]["0"].push(cId);
+            });
+          }
           hasValidConnection = true;
         }
       });
 
-      directChildEdges.forEach(edge => {
-        const parentId = edge.source;
-        // Only blood relatives are keys
-        if (!bloodRelatives.has(parentId)) return;
-
-        const childId = parseInt(edge.target);
-        if (isNaN(childId)) return;
-
-        if (!relTree[parentId]) relTree[parentId] = {};
-        if (!relTree[parentId]["0"]) relTree[parentId]["0"] = [];
-        if (!relTree[parentId]["0"].includes(childId)) relTree[parentId]["0"].push(childId);
-        hasValidConnection = true;
-      });
-
-      // Handle direct partner edges
+      // Handle direct partner edges (dashed gray)
       directPartnerEdges.forEach(edge => {
         const p1_id = edge.source;
         const p2_id = edge.target;
@@ -353,7 +341,7 @@ function App() {
       });
 
       if (!hasValidConnection && personNodes.length > 1) {
-        throw new Error('Tree cannot be saved: You must connect members to define relationships (connect parents to Family Units, children to Family Units, or parents directly to children).');
+        throw new Error('Tree cannot be saved: You must connect members to Family Units to define relationships.');
       }
 
       const payload: CreateTreeRequest = {

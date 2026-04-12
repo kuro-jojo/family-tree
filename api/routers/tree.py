@@ -58,7 +58,7 @@ def get_tree(tree_id: int) -> Tree:
         )
 
 
-@router.put("/{tree_id}")
+@router.put("/{tree_id}", status_code=HTTPStatus.OK)
 def update_tree(tree_id: int, treeRequest: TreeRequest):
     try:
         with psycopg.connect(CONNECTION_STRING) as conn:
