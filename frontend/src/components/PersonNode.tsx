@@ -58,14 +58,14 @@ const PersonNode = ({ data }: { data: MemberData }) => {
       </div>
 
       {/* Source handle for Family Connections */}
-      <div className="absolute top-1/2 -right-3 flex items-center">
+      <div className="absolute -bottom-3 right-1/4 flex flex-col items-center">
         <Handle 
           type="source" 
-          position={Position.Right} 
+          position={Position.Bottom} 
           id="partner" 
           className="w-3 h-3 bg-gray-500 border-2 border-white hover:bg-indigo-500 transition-colors" 
         />
-        <span className="text-[8px] font-bold text-gray-500 ml-1 opacity-0 group-hover:opacity-100 transition-opacity">CONNECT</span>
+        <span className="text-[8px] font-bold text-gray-500 mt-1 opacity-0 group-hover:opacity-100 transition-opacity uppercase">Connect</span>
       </div>
     </div>
   );

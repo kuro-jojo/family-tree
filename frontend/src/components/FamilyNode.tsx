@@ -3,17 +3,11 @@ import { Handle, Position } from '@xyflow/react';
 const FamilyNode = () => {
   return (
     <div className="w-8 h-8 rounded-full bg-slate-400 border-4 border-white shadow-md flex items-center justify-center relative group">
-      {/* Handles for Parents */}
+      {/* Handle for Parents (Incoming from Top) */}
       <Handle 
         type="target" 
-        position={Position.Left} 
-        id="parent-left"
-        className="w-2 h-2 bg-slate-600" 
-      />
-      <Handle 
-        type="target" 
-        position={Position.Right} 
-        id="parent-right"
+        position={Position.Top} 
+        id="parents"
         className="w-2 h-2 bg-slate-600" 
       />
       
@@ -22,7 +16,7 @@ const FamilyNode = () => {
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 4v16m8-8H4" />
       </svg>
 
-      {/* Handle for Children */}
+      {/* Handle for Children (Outgoing to Bottom) */}
       <Handle 
         type="source" 
         position={Position.Bottom} 

@@ -62,7 +62,7 @@ export const useTreeData = () => {
             id: `e-${parentId}-${familyNodeId}`,
             source: parentId,
             target: familyNodeId,
-            targetHandle: 'parent-left',
+            targetHandle: 'parents',
             type: 'smoothstep',
             data: { relation: p1Relation },
             style: { 
@@ -85,7 +85,7 @@ export const useTreeData = () => {
                 id: `e-${partnerId}-${familyNodeId}`,
                 source: partnerId,
                 target: familyNodeId,
-                targetHandle: 'parent-right',
+                targetHandle: 'parents',
                 type: 'smoothstep',
                 data: { relation: p2Relation },
                 style: { 

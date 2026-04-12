@@ -9,7 +9,15 @@ export const getLayoutedElements = (nodes: Node[], edges: Edge[], direction = 'T
   dagreGraph.setDefaultEdgeLabel(() => ({}));
 
   const isHorizontal = direction === 'LR';
-  dagreGraph.setGraph({ rankdir: direction });
+  dagreGraph.setGraph({ 
+    rankdir: direction,
+    nodesep: 70,
+    ranksep: 80,
+    marginx: 40,
+    marginy: 40
+  });
+
+  const nodeTypes = new Map(nodes.map(n => [n.id, n.type]));
 
   nodes.forEach((node) => {
     const isFamily = node.type === 'family';
@@ -20,7 +28,9 @@ export const getLayoutedElements = (nodes: Node[], edges: Edge[], direction = 'T
   });
 
   edges.forEach((edge) => {
-    dagreGraph.setEdge(edge.source, edge.target);
+    const isParentToFamily = nodeTypes.get(edge.source) === 'person' && nodeTypes.get(edge.target) === 'family';
+    // Higher weight pulls parents closer to the family unit and each other
+    dagreGraph.setEdge(edge.source, edge.target, { weight: isParentToFamily ? 10 : 1 });
   });
 
   dagre.layout(dagreGraph);
