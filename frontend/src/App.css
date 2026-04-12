@@ -1,0 +1,33 @@
+.app-container {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  padding: 10px;
+  background: #f4f4f4;
+  border-bottom: 1px solid #ccc;
+  display: flex;
+  gap: 10px;
+  z-index: 10;
+}
+
+.flow-wrapper {
+  flex-grow: 1;
+}
+
+.add-button {
+  padding: 8px 16px;
+  background: #007bff;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.add-button:hover {
+  background: #0056b3;
+}

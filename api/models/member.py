@@ -1,3 +1,4 @@
+from collections import defaultdict
 import json
 
 from typing import Any, Dict, List
@@ -10,14 +11,12 @@ class Member(BaseModel):
     first_name: str
     last_name: str | None
     gender: str
-    # image: str
-    father: int | None
-    mother: int | None
-    partners: Dict[
-        int, List[int]
-    ]  # for each partners we'll have the children associated
+    # image: str | None
+    father: int | None = None
+    mother: int | None = None
+    partners: Dict[int, List[int]] = defaultdict()
     isBloodRelative: bool = True
-    isAncestor: bool
+    isAncestor: bool = False
 
     def to_sql_tuple(self):
         return (
