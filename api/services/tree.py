@@ -1,25 +1,25 @@
+import json
 from collections import defaultdict
 from dataclasses import dataclass
-import json
-import re
 from typing import Any, Dict, List, Set, Tuple
 
 from psycopg import Connection, Cursor
 
 from api.constants import (
-    ENCODED_TREE_PATTERN,
-    INSERT_ENCODED_TREE_QUERY,
+    DELETE_MEMBERS_BY_TREE_ID_QUERY,
     INSERT_MEMBER_QUERY,
+    INSERT_RELATIONSHIP_MAP_QUERY,
     RETRIEVE_ALL_TREES_QUERY,
-    RETRIEVE_ENCODED_TREE_BY_ID_QUERY,
     RETRIEVE_MEMBER_BY_ID_QUERY,
+    RETRIEVE_MEMBERS_IDS_BY_TREE_ID_QUERY,
+    RETRIEVE_RELATIONSHIP_MAP_BY_ID_QUERY,
     UPDATE_MEMBER_PARENTS_AND_PARTNERS_QUERY,
     UPDATE_TREE_QUERY,
 )
 from api.exceptions import (
     BadRequestException,
-    MemberIsAncestorAndDescendantException,
     EntityNotFoundException,
+    MemberIsAncestorAndDescendantException,
 )
 from api.models.member import Member
 from api.models.tree import Tree
@@ -33,7 +33,7 @@ class TreeService:
 
     def create_tree(self, tree: Tree) -> int:
         """
-        Used to add the members and the encoded tree string in the db
+        Used to add the members and the relationship map string in the db
         """
         return self._save_full_tree(tree)
 
@@ -43,13 +43,17 @@ class TreeService:
         """
         with self.conn.transaction():
             # Clear existing members for this tree
-            self.cursor.execute(
-                "DELETE FROM members WHERE tree_id=%s;",
-                (tree_id,)
-            )
+            self.cursor.execute(DELETE_MEMBERS_BY_TREE_ID_QUERY, (tree_id,))
+            self._save_full_tree(tree, tree_id)
+
             # Re-save the tree with new members/structure
-            self._save_full_tree(tree, tree_id=tree_id)
         return tree_id
+
+    def get_members_in_tree(self, tree_id: int) -> List[int]:
+        res = self.cursor.execute(
+            RETRIEVE_MEMBERS_IDS_BY_TREE_ID_QUERY, (tree_id,)
+        ).fetchall()
+        return [row[0] for row in res]
 
     def list_trees(self) -> List[Dict[str, Any]]:
         """
@@ -65,53 +69,64 @@ class TreeService:
         TreeService.clean_tree_members(tree, members_ids)
 
         if not members_ids:
-            raise BadRequestException("The relationship tree must have at least two related members in it.")
-        
+            raise BadRequestException(
+                "The relationship tree must have at least two related members in it."
+            )
+
         with self.conn.transaction():
             members_real_ids = {
-                id: self._save_new_member(id, tree)
-                for id in members_ids if id
+                id: self._save_new_member(id, tree) for id in members_ids if id
             }
             # update the members map keys with the real ids
             tree.members = {m.id: m for _, m in tree.members.items()}
+            reverse_ids = {db_id: o_id for o_id, db_id in members_real_ids.items()}
 
+            print(tree.relationship_tree)
             tree.relationship_tree = TreeService.udpate_relationship_tree_with_real_ids(
                 tree.relationship_tree, members_real_ids
             )
 
+            print(tree.relationship_tree)
+
             if tree.ancestor_id:
-                tree.encoded_tree = (
-                    TreeService.encode_tree_from_members_relationship_map(
-                        tree.relationship_tree,
-                        members_real_ids[tree.ancestor_id],
-                    )
+                TreeService.verify_members_relationship_map(
+                    tree.relationship_tree,
+                    members_real_ids[tree.ancestor_id],
+                    tree.members,
+                    reverse_ids,
                 )
             else:
                 raise BadRequestException("Ancestor id must be provided!")
 
             if tree_id is None:
-                tree_id = self._save_encoded_tree(tree.name, tree.encoded_tree)
+                tree_id = self._save_relationship_map(
+                    tree.name, json.dumps(tree.relationship_tree)
+                )
             else:
                 self.cursor.execute(
                     UPDATE_TREE_QUERY,
-                    (tree.name, tree.encoded_tree, tree_id)
+                    (tree.name, json.dumps(tree.relationship_tree), tree_id),
                 )
 
             TreeService.ensure_mutual_partnerships(tree)
 
-            # we update the members with the actual ids of other related members and add the encoded tree id
+            # we update the members with the actual ids of other related members
             for id in members_ids:
                 real_id = members_real_ids[id]
                 self._update_member_partners_and_children(real_id, tree)
 
                 self._update_children_parent_reference(real_id, tree)
+
+            for id in members_ids:
+                real_id = members_real_ids[id]
                 partners_json_format = json.dumps(tree.members[real_id].partners)
-                father = tree.members[real_id].father
-                mother = tree.members[real_id].mother
+                member = tree.members[real_id]
+                father = member.father
+                mother = member.mother
                 self.cursor.execute(
                     UPDATE_MEMBER_PARENTS_AND_PARTNERS_QUERY,
                     (
-                        not father and not mother,
+                        not father and not mother and member.isBloodRelative,
                         father,
                         mother,
                         partners_json_format,
@@ -128,9 +143,7 @@ class TreeService:
         """
         res = self._retrieve_tree(tree_id)
         name = res[0]
-        encoded_tree = res[1]
-
-        relationship_tree = TreeService.decode_tree(encoded_tree)
+        relationship_tree = json.loads(res[1])
 
         members: Dict[int, Member] = {}
         ancestor = -1
@@ -140,11 +153,11 @@ class TreeService:
                 ancestor = member_id
             members[member_id] = member
 
-        return Tree(relationship_tree, members, ancestor, encoded_tree, name=name)
+        return Tree(relationship_tree, members, ancestor, name=name)
 
-    def _save_encoded_tree(self, name: str | None, encoded_tree: str) -> int:
+    def _save_relationship_map(self, name: str | None, relationship_map: str) -> int:
         res = self.cursor.execute(
-            INSERT_ENCODED_TREE_QUERY, (name, encoded_tree)
+            INSERT_RELATIONSHIP_MAP_QUERY, (name, relationship_map)
         ).fetchone()
         if not res:
             raise Exception("Could not save the tree!")
@@ -152,7 +165,7 @@ class TreeService:
 
     def _retrieve_tree(self, tree_id: int) -> Tuple[str, str]:
         res = self.cursor.execute(
-            RETRIEVE_ENCODED_TREE_BY_ID_QUERY, (tree_id,)
+            RETRIEVE_RELATIONSHIP_MAP_BY_ID_QUERY, (tree_id,)
         ).fetchone()
         if not res:
             raise EntityNotFoundException(f"No tree found with id #{tree_id}")
@@ -205,6 +218,10 @@ class TreeService:
     @classmethod
     def clean_tree_members(cls, tree: Tree, members_list: Set[int]):
         tree.members = {id: m for id, m in tree.members.items() if id in members_list}
+        for id, m in tree.members.items():
+            m.father = None
+            m.mother = None
+            tree.members[id] = m
 
     @classmethod
     def udpate_relationship_tree_with_real_ids(
@@ -235,112 +252,52 @@ class TreeService:
                 tree.relationship_tree[p].update(partners)
 
     @classmethod
-    def encode_tree_from_members_relationship_map(
-        cls, relationship_tree: Dict[int, Dict[int, List[int]]], ancestor: int
-    ) -> str:
+    def verify_members_relationship_map(
+        cls,
+        relationship_tree: Dict[int, Dict[int, List[int]]],
+        ancestor: int,
+        members: Dict[int, Member],
+        reverse_ids: Dict[int, int],
+    ) -> None:
         root = relationship_tree.get(ancestor)
         if not root:
-            raise Exception(
-                "The members provided must contain the root/ancestor"
-            )
+            raise Exception("The members provided must contain the root/ancestor")
         visited: Set[int] = set()
-        tree = TreeService.encode_tree(ancestor, relationship_tree, visited)
+        TreeService.verify_tree(
+            ancestor, relationship_tree, visited, members, reverse_ids
+        )
         for k in relationship_tree:
             if visited and k not in visited:
-                tree += TreeService.encode_tree(k, relationship_tree, visited)
-        return tree
+                TreeService.verify_tree(
+                    k, relationship_tree, visited, members, reverse_ids
+                )
 
     @classmethod
-    def encode_tree(
+    def verify_tree(
         cls,
         member: int,
         relationship_tree: Dict[int, Dict[int, List[int]]],
         visited: Set[int],
-    ) -> str:
-        tree = ""
-        if len(visited) > 0:
-            tree += ","
+        members: Dict[int, Member],
+        reverse_ids: Dict[int, int],
+    ) -> None:
         visited.add(member)
         curr_member = relationship_tree.get(member)
         if curr_member:  # has a partner
-            tree += f"{member}#{len(curr_member)}"
             for partner, children in relationship_tree[member].items():
-                tree += f",{partner}"
-                if not children:
-                    tree += "/"
-                else:
+                if children:
                     for child in children:
                         if child not in visited:
-                            tree += TreeService.encode_tree(
-                                child, relationship_tree, visited
+                            TreeService.verify_tree(
+                                child, relationship_tree, visited, members, reverse_ids
                             )
                         else:
-                            raise MemberIsAncestorAndDescendantException(child)
-        else:
-            tree += f"{member}#0"
-
-        return tree
-
-    @classmethod
-    def decode_tree(cls, encoded_tree: str):
-        TreeService.validate_encoded_tree(encoded_tree)
-
-        split_tree = encoded_tree.split(",")
-        relationship_tree: Dict[int, Dict[int, List[int]]] = {}
-        partners: List[int] = []
-        ms: List[int] = []
-
-        curr_member_id = -1
-        last_part = -1
-        for s in split_tree:
-            prev_member_id = ms[-1] if len(ms) > 0 else -1
-            separator = s.find("#")
-            if separator != -1:  # it is a member not a partner
-                curr_member_id = int(s[:separator])
-                if (
-                    prev_member_id > 0 and last_part > 0
-                ):  # check if current member is children of previous one
-                    relationship_tree[prev_member_id][last_part].append(curr_member_id)
-                p = int(s[separator + 1 : :])  # get the nb of partners
-                if p > 0:
-                    relationship_tree[curr_member_id] = {}
-                    ms.append(curr_member_id)
-                    partners.append(p)
-                else:
-                    if last_part == -1:  # last_part = -1 => this member has no parent
-                        relationship_tree[curr_member_id] = {}
-
-                    curr_member_id = prev_member_id
-            elif prev_member_id > 0:  # it is a partner
-                if (
-                    partners[-1] > 0
-                ):  # if the current member (not partner) has partners left
-                    partners[-1] -= 1
-                else:
-                    partners.pop()
-                    ms.pop()
-                    if len(partners) == 0:
-                        raise BadRequestException(
-                            "The tree is malformed. Too many partners."
-                        )
-                    partners[-1] -= 1
-
-                prev_member_id = ms[-1]
-                separator = s.find("/")
-                if separator != -1:
-                    last_part = -1
-                    part = int(s[:separator])
-                else:
-                    last_part = part = int(s)
-                relationship_tree[prev_member_id][part] = []
-
-        return relationship_tree
-
-    @classmethod
-    def validate_encoded_tree(cls, encoded_tree: str):
-        if encoded_tree and not re.match(
-            ENCODED_TREE_PATTERN, encoded_tree.replace(" ", "")
-        ):
-            raise Exception(
-                f"The encoded tree is not valid. Should match the following regex {ENCODED_TREE_PATTERN}"
-            )
+                            m = members.get(child)
+                            name = (
+                                f"{m.first_name} {m.last_name or ''}".strip()
+                                if m
+                                else None
+                            )
+                            raise MemberIsAncestorAndDescendantException(
+                                child, reverse_ids.get(child), name
+                            )

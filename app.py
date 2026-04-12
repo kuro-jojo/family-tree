@@ -1,11 +1,13 @@
-from http import HTTPStatus
 import os
+from http import HTTPStatus
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
-from api.routers.tree import router as tree_router
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse
+
+from api.routers.tree import router as tree_router
 
 app = FastAPI(
     title="Kuro Family Tree API",
@@ -23,13 +25,15 @@ app.add_middleware(
 )
 
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request:Any, exc: RequestValidationError):
-    # message = "Validation errors:"
-    # for error in exc.errors():
-    #     message += f"\nField: {error['loc']}, Error: {error['msg']}"
-    # return PlainTextResponse(message, status_code=400)
+async def validation_exception_handler(request: Any, exc: RequestValidationError):
+    fields = {}
+    for error in exc.errors():
+        fields[error["loc"][1]] = error["msg"]
     # TODO: add logging here
-    raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Missing required values.")
+    return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content= {
+        "title" : "Validation Errors: missing required values",
+        "fields" : fields
+    })
 
 
 router = APIRouter(prefix="/api/v1")

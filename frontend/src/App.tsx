@@ -212,24 +212,102 @@ function App() {
 
   const handleSaveConfirmed = useCallback(async () => {
     const personNodes = rfNodes.filter(n => n.type === 'person');
-    if (personNodes.length === 0) return;
+    if (personNodes.length === 0) {
+      setModalError('Tree cannot be saved: You must add at least one member to the tree.');
+      return;
+    }
     
     try {
       const relTree: Record<string, Record<string, number[]>> = {};
       let hasValidConnection = false;
 
+      // 1. Collect all relationship data first to identify roots and connections
       const familyNodes = rfNodes.filter(n => n.type === 'family');
-      familyNodes.forEach(fNode => {
-        const parentEdges = rfEdges.filter(e => e.target === fNode.id);
-        const childEdges = rfEdges.filter(e => e.source === fNode.id);
-        
-        const parentIds = parentEdges.map(e => e.source);
-        const childIds = childEdges.map(e => parseInt(e.target));
+      const familyConnections = familyNodes.map(f => ({
+        id: f.id,
+        parents: rfEdges.filter(e => e.target === f.id && rfNodes.find(n => n.id === e.source)?.type === 'person').map(e => e.source),
+        children: rfEdges.filter(e => e.source === f.id && rfNodes.find(n => n.id === e.target)?.type === 'person').map(e => e.target)
+      }));
+
+      const directChildEdges = rfEdges.filter(e => 
+        (e.sourceHandle === 'child' || e.data?.relation === 'child') && 
+        rfNodes.find(n => n.id === e.source)?.type === 'person' &&
+        rfNodes.find(n => n.id === e.target)?.type === 'person'
+      );
+
+      const directPartnerEdges = rfEdges.filter(e => 
+        (e.label === 'partner' || e.data?.relation === 'partner') &&
+        rfNodes.find(n => n.id === e.source)?.type === 'person' &&
+        rfNodes.find(n => n.id === e.target)?.type === 'person'
+      );
+
+      // Identify children and roots
+      const allChildren = new Set<string>();
+      familyConnections.forEach(f => f.children.forEach(c => allChildren.add(c)));
+      directChildEdges.forEach(e => allChildren.add(e.target));
+
+      // Identify people with connections (partners or children)
+      const connectedPeople = new Set<string>();
+      familyConnections.forEach(f => f.parents.forEach(p => connectedPeople.add(p)));
+      directChildEdges.forEach(e => connectedPeople.add(e.source));
+      directPartnerEdges.forEach(e => {
+        connectedPeople.add(e.source);
+        connectedPeople.add(e.target);
+      });
+
+      const roots = personNodes.filter(n => !allChildren.has(n.id));
+      const connectedRoots = roots.filter(n => connectedPeople.has(n.id));
+      
+      // Determine the best ancestor: a root who is connected.
+      // Prefer the one already marked as ancestor if it qualifies.
+      const finalAncestorNode = connectedRoots.find(n => n.data.isAncestor) || connectedRoots[0] || roots[0] || personNodes[0];
+      const finalAncestorId = finalAncestorNode.id;
+
+      // 2. Identify blood relatives by traversing from the NEW ancestor
+      const bloodRelatives = new Set<string>([finalAncestorId]);
+      const parentToChildren = new Map<string, string[]>();
+
+      // Build adjacency list for blood relative traversal
+      familyConnections.forEach(f => {
+        f.parents.forEach(p => {
+          const existing = parentToChildren.get(p) || [];
+          parentToChildren.set(p, [...existing, ...f.children]);
+        });
+      });
+      directChildEdges.forEach(e => {
+        const existing = parentToChildren.get(e.source) || [];
+        parentToChildren.set(e.source, [...existing, e.target]);
+      });
+
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        const currentBlood = Array.from(bloodRelatives);
+        currentBlood.forEach(bloodId => {
+          const children = parentToChildren.get(bloodId);
+          if (children) {
+            children.forEach(childId => {
+              if (!bloodRelatives.has(childId)) {
+                bloodRelatives.add(childId);
+                expanded = true;
+              }
+            });
+          }
+        });
+      }
+
+      // 3. Build the relationship tree
+      familyConnections.forEach(f => {
+        const parentIds = f.parents;
+        // Filter out any NaN IDs and ensure only people are children
+        const childIds = f.children.map(c => parseInt(c)).filter(id => !isNaN(id));
 
         if (parentIds.length >= 2) {
-          const sortedParents = [...parentIds].sort((a, b) => a.localeCompare(b));
-          const p1 = sortedParents[0];
-          const partners = sortedParents.slice(1);
+          // Requirement: Only blood relatives are keys.
+          const p1 = parentIds.find(id => bloodRelatives.has(id));
+          if (!p1) return; // Skip this unit if no parent is a blood relative
+          
+          const partners = parentIds.filter(id => id !== p1);
 
           if (!relTree[p1]) relTree[p1] = {};
 
@@ -239,29 +317,43 @@ function App() {
               if (!relTree[p1][p2].includes(cId)) relTree[p1][p2].push(cId);
             });
           });
-          
           hasValidConnection = true;
         }
       });
 
-      const directPartnerEdges = rfEdges.filter(e => e.label === 'partner' || e.data?.relation === 'partner');
+      directChildEdges.forEach(edge => {
+        const parentId = edge.source;
+        // Only blood relatives are keys
+        if (!bloodRelatives.has(parentId)) return;
+
+        const childId = parseInt(edge.target);
+        if (isNaN(childId)) return;
+
+        if (!relTree[parentId]) relTree[parentId] = {};
+        if (!relTree[parentId]["0"]) relTree[parentId]["0"] = [];
+        if (!relTree[parentId]["0"].includes(childId)) relTree[parentId]["0"].push(childId);
+        hasValidConnection = true;
+      });
+
+      // Handle direct partner edges
       directPartnerEdges.forEach(edge => {
-        const p1 = edge.source;
-        const p2 = edge.target;
-        if (p1 && p2) {
-          const sorted = [p1, p2].sort((a, b) => a.localeCompare(b));
-          const key1 = sorted[0];
-          const key2 = sorted[1];
+        const p1_id = edge.source;
+        const p2_id = edge.target;
+        if (p1_id && p2_id) {
+          // Find the one that is a blood relative to be the key
+          const p1 = bloodRelatives.has(p1_id) ? p1_id : (bloodRelatives.has(p2_id) ? p2_id : null);
+          if (!p1) return; // Skip if neither is a blood relative
+
+          const p2 = p1 === p1_id ? p2_id : p1_id;
           
-          if (!relTree[key1]) relTree[key1] = {};
-          if (!relTree[key1][key2]) relTree[key1][key2] = [];
-          
+          if (!relTree[p1]) relTree[p1] = {};
+          if (!relTree[p1][p2]) relTree[p1][p2] = [];
           hasValidConnection = true;
         }
       });
 
-      if (!hasValidConnection) {
-        throw new Error('Tree cannot be saved: You must connect at least 2 partners to a Family Unit (or directly to each other) to define relationships.');
+      if (!hasValidConnection && personNodes.length > 1) {
+        throw new Error('Tree cannot be saved: You must connect members to define relationships (connect parents to Family Units, children to Family Units, or parents directly to children).');
       }
 
       const payload: CreateTreeRequest = {
@@ -269,10 +361,14 @@ function App() {
         relationship_tree: relTree,
         members: personNodes.reduce((acc: any, node) => {
           const { onEdit, tree_name, ...memberData } = node.data;
-          acc[node.id] = { ...memberData, id: parseInt(node.id) };
+          acc[node.id] = { 
+            ...memberData, 
+            id: parseInt(node.id),
+            isAncestor: node.id === finalAncestorId 
+          };
           return acc;
         }, {}),
-        ancestor: parseInt(personNodes.find(n => n.data.isAncestor)?.id || personNodes[0].id)
+        ancestor: parseInt(finalAncestorId)
       };
 
       let result;
@@ -316,6 +412,8 @@ function App() {
   return (
     <div className="w-screen h-screen relative bg-slate-50">
       <TreeControls
+        treeName={treeName}
+        onTreeNameChange={setTreeName}
         onNewTree={onNewTree}
         onSaveTree={() => setActiveModal('save')}
         onLoadTree={(id) => {
@@ -333,26 +431,6 @@ function App() {
         isCreating={isCreating || isEditing}
         isLoading={loading}
       />
-
-      {(isCreating || isEditing) && (
-        <div className="absolute top-24 left-4 z-10">
-          <input
-            type="text"
-            value={treeName}
-            onChange={(e) => setTreeName(e.target.value)}
-            placeholder="Untitled Tree"
-            className="text-2xl font-bold bg-transparent border-b-2 border-indigo-300 hover:border-indigo-400 focus:border-indigo-600 outline-none px-1 text-gray-800 transition-all"
-          />
-        </div>
-      )}
-
-      {!isCreating && !isEditing && nodes.length > 0 && (
-        <div className="absolute top-24 left-4 z-10">
-          <h2 className="text-2xl font-bold text-gray-800">
-            {loading ? 'Loading...' : treeName}
-          </h2>
-        </div>
-      )}
 
       {showTreesList && (
         <div className="absolute inset-0 z-100 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
@@ -446,8 +524,19 @@ function App() {
           <div className="flex flex-col gap-4">
             <p>Ready to {currentTreeId ? 'update' : 'save'} <strong>{treeName || 'this family tree'}</strong> to the database?</p>
             {modalError && (
-              <div className="text-red-600 text-sm font-bold p-3 bg-red-50 rounded-lg border-2 border-red-200">
-                ⚠️ {modalError}
+              <div className="text-red-600 text-sm p-4 bg-red-50 rounded-xl border-2 border-red-100 shadow-inner">
+                <div className="font-bold flex items-center gap-2 mb-1">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                  Requirements Not Met
+                </div>
+                <p className="mb-2">{modalError}</p>
+                <ul className="list-disc list-inside text-xs opacity-80 space-y-1">
+                  <li>Connect at least 2 parents to each Family Unit</li>
+                  <li>Ensure children are linked to a valid Family Unit</li>
+                  <li>Or connect partners directly using the partner handle</li>
+                </ul>
               </div>
             )}
           </div>

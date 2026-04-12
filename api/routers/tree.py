@@ -1,20 +1,20 @@
-from fastapi import APIRouter
 from http import HTTPStatus
+from json.decoder import JSONDecodeError
 from typing import Dict, List
 
-from fastapi import HTTPException
 import psycopg
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+
 from api.constants import CONNECTION_STRING
 from api.exceptions import (
     BadRequestException,
-    MemberIsAncestorAndDescendantException,
     EntityNotFoundException,
+    MemberIsAncestorAndDescendantException,
 )
 from api.models.member import Member
 from api.models.tree import Tree
 from api.services.tree import TreeService
-
 
 router = APIRouter(prefix="/trees")
 
@@ -51,6 +51,11 @@ def get_tree(tree_id: int) -> Tree:
                 return tree_service.retrieve_tree(tree_id)
     except EntityNotFoundException as e:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail=e.message)
+    except JSONDecodeError:
+        raise HTTPException(
+            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve the relationship map",
+        )
 
 
 @router.put("/{tree_id}")
@@ -84,13 +89,13 @@ def new_tree(treeRequest: TreeRequest):
     if not treeRequest.members or not treeRequest.relationship_tree:
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail="Relationship tree and members details must be provided!",
+            detail="A relationship map and members details must be provided!",
         )
 
     if not treeRequest.members.get(treeRequest.ancestor):
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST,
-            detail=f"No detail provided for the member with id #{treeRequest.ancestor}.",
+            detail=f"No detail provided for the ancestor : member with id #{treeRequest.ancestor}.",
         )
 
     try:

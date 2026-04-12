@@ -1,4 +1,6 @@
 interface TreeControlsProps {
+  treeName: string;
+  onTreeNameChange: (name: string) => void;
   onNewTree: () => void;
   onSaveTree: () => void;
   onLoadTree: (id: number) => void;
@@ -11,6 +13,8 @@ interface TreeControlsProps {
 }
 
 const TreeControls = ({ 
+  treeName,
+  onTreeNameChange,
   onNewTree, 
   onSaveTree, 
   onLoadTree, 
@@ -21,11 +25,37 @@ const TreeControls = ({
   isCreating, 
   isLoading 
 }: TreeControlsProps) => {
+  const displayName = treeName || 'Untitled Family Tree';
+
   return (
-    <div className="absolute top-4 left-4 z-50 flex flex-col gap-2 bg-white p-4 rounded-xl shadow-lg border border-gray-200 min-w-[200px]">
-      <h1 className="text-xl font-bold text-gray-800 mb-2 italic">Kuro Tree</h1>
-      
+    <div className="absolute top-4 left-4 z-50 flex flex-col gap-2 bg-white p-4 rounded-xl shadow-lg border border-gray-200 min-w-240px">
+      <div className="mb-4">
+        {isCreating ? (
+          <div className="relative group">
+            <input
+              type="text"
+              value={treeName}
+              onChange={(e) => onTreeNameChange(e.target.value)}
+              placeholder="My family tree"
+              className="w-full text-xl font-bold text-gray-800 bg-transparent border-b-2 border-indigo-300 hover:border-indigo-400 focus:border-indigo-600 outline-none px-1 transition-all"
+            />
+            <div className="absolute -right-1 -top-1">
+              <span className="flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
+              </span>
+            </div>
+          </div>
+        ) : (
+          <h1 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+            {displayName}
+            <span className="text-[10px] font-normal text-gray-400 uppercase tracking-widest border border-gray-200 px-1.5 py-0.5 rounded">View</span>
+          </h1>
+        )}
+      </div>
+
       {!isCreating ? (
+
         <>
           <button
             onClick={onNewTree}

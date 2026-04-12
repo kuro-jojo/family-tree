@@ -257,7 +257,7 @@ Styling: Use a "Step" or "SmoothStep" edge type for a classic tree look.
   - enable renaming the family tree via a text input in the UI.
   - add an **Update Tree** feature to modify existing trees (PUT /trees/:id).
   - when viewing a tree (outside of Creation/Edit mode), disable all modifications (adding nodes, connecting edges) except for dragging nodes.
-  - provide a clear, stylized error message when saving if the requirements (e.g., minimum 2 partners connected) are not met.
+  - provide a clear, stylized error message when saving if the requirements are not met (e.g., minimum 2 partners per Family Unit), including a list of missing requirements.
 
 ## 7. Visual and UX
 - node card: image + name + gender + ancestry marker.
