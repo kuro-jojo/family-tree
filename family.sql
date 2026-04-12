@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS members(
     father INT NULL,
     mother INT NULL,
     partners JSONB NULL,
-    -- children INTEGER[] NULL,
     isBloodRelative BOOLEAN NOT NULL DEFAULT FALSE,
     isAncestor BOOLEAN NOT NULL DEFAULT FALSE,
     tree_id INT NULL
@@ -17,7 +16,7 @@ CREATE TABLE IF NOT EXISTS members(
 CREATE TABLE IF NOT EXISTS trees(
     id INT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
     name VARCHAR(100) NULL,
-    relationship_map VARCHAR(100) NOT NULL
+    relationship_map JSONB NOT NULL
 );
 
 ALTER TABLE members DROP CONSTRAINT IF EXISTS fk_father;

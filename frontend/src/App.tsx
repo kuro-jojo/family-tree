@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   ReactFlow,
   Background,
@@ -42,6 +42,7 @@ function App() {
   const [activeModal, setActiveModal] = useState<'none' | 'back' | 'save'>('none');
   const [treeName, setTreeName] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
+  const initialFetchDone = useRef(false);
 
   // Load trees list on mount or when returning to list
   const refreshTreesList = useCallback(() => {
@@ -49,7 +50,10 @@ function App() {
   }, []);
 
   useEffect(() => {
-    refreshTreesList();
+    if (!initialFetchDone.current) {
+      refreshTreesList();
+      initialFetchDone.current = true;
+    }
   }, [refreshTreesList]);
 
   const onEdit = useCallback((id: string) => {

@@ -81,12 +81,9 @@ class TreeService:
             tree.members = {m.id: m for _, m in tree.members.items()}
             reverse_ids = {db_id: o_id for o_id, db_id in members_real_ids.items()}
 
-            print(tree.relationship_tree)
             tree.relationship_tree = TreeService.udpate_relationship_tree_with_real_ids(
                 tree.relationship_tree, members_real_ids
             )
-
-            print(tree.relationship_tree)
 
             if tree.ancestor_id:
                 TreeService.verify_members_relationship_map(
@@ -143,17 +140,25 @@ class TreeService:
         """
         res = self._retrieve_tree(tree_id)
         name = res[0]
-        relationship_tree = json.loads(res[1])
+        # Ensure keys and values in the relationship tree are integers
+        raw_rel_tree = res[1]
+        relationship_tree: Dict[int, Dict[int, List[int]]] = {
+            int(m_id): {
+                int(p_id): [int(c_id) for c in c_list if (c_id := c) is not None]
+                for p_id, c_list in partners.items()
+            }
+            for m_id, partners in raw_rel_tree.items()
+        }
 
         members: Dict[int, Member] = {}
-        ancestor = -1
+        ancestor_id = -1
         for member_id in flatten_dict(relationship_tree):
             member = self._retrieve_member(member_id)
             if member.isAncestor and member.isBloodRelative:
-                ancestor = member_id
+                ancestor_id = member_id
             members[member_id] = member
 
-        return Tree(relationship_tree, members, ancestor, name=name)
+        return Tree(relationship_tree, members, ancestor_id, name=name)
 
     def _save_relationship_map(self, name: str | None, relationship_map: str) -> int:
         res = self.cursor.execute(
@@ -163,7 +168,7 @@ class TreeService:
             raise Exception("Could not save the tree!")
         return res[0]
 
-    def _retrieve_tree(self, tree_id: int) -> Tuple[str, str]:
+    def _retrieve_tree(self, tree_id: int) -> Tuple[str, Dict]:
         res = self.cursor.execute(
             RETRIEVE_RELATIONSHIP_MAP_BY_ID_QUERY, (tree_id,)
         ).fetchone()
