@@ -1,5 +1,7 @@
 # Family Tree Frontend (React + TypeScript + Vite)
 
+> **Built with ✨ by Gemini**
+
 This frontend is the interactive UI for the family-tree project. It connects to the FastAPI backend and renders family trees using `@xyflow/react`.
 
 ## Key Features

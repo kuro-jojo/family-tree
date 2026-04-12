@@ -116,6 +116,12 @@ const TreeControls = ({
       )}
 
       {isLoading && <div className="text-center text-[10px] text-indigo-500 font-bold mt-2 animate-pulse uppercase tracking-tighter">Syncing...</div>}
+      
+      <div className="mt-4 pt-2 border-t border-gray-100 flex justify-center">
+        <span className="text-[9px] text-gray-400 font-medium tracking-tight">
+          Built with ✨ by <span className="text-indigo-400 font-bold">Gemini</span>
+        </span>
+      </div>
     </div>
   );
 };
